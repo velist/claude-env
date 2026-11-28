@@ -136,3 +136,47 @@ Clash Verge 的增强文件(merge / script / rules / proxies / groups)是**按�
 - 单侧异常(只有境外不通)仍然只记录,不动 TUN。
 - 物理直连三级兜底:DoH 裸 GET → DoH JSON `/resolve` → ping 默认网关(排除 198.18.0.1)。
 - 触发动作后立即清零计数并进入 10 分钟冷却,不会连续拆隧道。
+
+## 用 PUT /configs 换订阅会关掉 TUN
+
+mihomo 的 `PUT /configs {"payload": ...}` 是**整体重载**:payload 里没写 `tun.enable: true`,
+重载后 TUN 就是关闭状态,表现为国内正常、境外全部超时(`curl` 返回 000)。
+
+所以推送后必须立刻:
+
+1. `GET /configs` 确认 `tun.enable`;
+2. 若为 false,`PATCH /configs {"tun":{"enable":true,"stack":"gvisor","auto-route":true,
+   "auto-detect-interface":true,"dns-hijack":["any:53"],"strict-route":true}}`;
+3. 再测 google/baidu/claude 三条,才继续选组。
+
+另外 payload 里的 `mixed-port` 要和当前运行时一致,否则系统代理端口会对不上。
+
+## 引导 DNS 自循环会让新订阅一切就抖
+
+有的订阅把 `proxy-server-nameserver` 写成 `udp://127.0.0.1:7874`(指回 mihomo 自己的 DNS 监听),
+同时 `default-nameserver` 只有国内 plain IP。节点域名解析要问 DNS,DNS 又要先解析节点域名,
+形成自循环;表现为切过去后间歇性全断。
+
+搬策略时一并覆写:
+
+```yaml
+dns:
+  default-nameserver: [223.5.5.5, 119.29.29.29]
+  proxy-server-nameserver:
+    - https://223.5.5.5/dns-query
+    - https://223.6.6.6/dns-query
+```
+
+节点域名交给国内 DoH 引导,业务域名才走 `nameserver` 里的境外 DoH + `#代理组`。
+
+## STUN 映射与出口 IP 同段不算泄露
+
+不少机场的落地是 NAT 池:TCP 出口 `x.y.z.180`,UDP 映射 `x.y.z.186`。只要同 `/24`
+且都不是国内真实 IP,就说明 UDP 走了代理。判据用「同出口段」而不是严格相等,
+否则会把正常节点误判成 WebRTC 泄露。
+
+## appleid 探测超时不等于打不开
+
+`appleid.apple.com/sign-in` 是重型页面,TLS 0.4s 就握手成功、HTTP 200,但完整下载可能超过
+10s 探测上限。`curl` 因超时返回非 0,不能据此判 FAIL;只要状态码是 2xx/3xx 就算可达,
+慢只记 WARN。

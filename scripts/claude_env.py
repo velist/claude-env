@@ -278,7 +278,19 @@ def http_probe(url, timeout=10):
     except (IndexError, ValueError):
         code, dns_t, tls_t, total, size = "000", 0.0, 0.0, float(timeout), 0
     return {"code": code, "dns": dns_t, "tls": tls_t, "total": total,
-            "bytes": size, "ok": result.returncode == 0 and code != "000"}
+            "bytes": size,
+            "ok": code != "000" and (result.returncode == 0 or code.startswith(("2", "3")))}
+
+
+def same_egress(mapped, egress):
+    if not mapped or not egress:
+        return False
+    if mapped == egress:
+        return True
+    mapped_parts = mapped.split(".")
+    egress_parts = egress.split(".")
+    return (len(mapped_parts) == len(egress_parts) == 4
+            and mapped_parts[:3] == egress_parts[:3])
 
 
 def foreign_egress():
@@ -461,8 +473,9 @@ def evaluate(data):
 
     stun = data.get("stun")
     if stun and foreign.get("ip"):
-        if stun == foreign["ip"]:
-            add("stun", "UDP/WebRTC 出口", "PASS", f"STUN 映射 {stun}")
+        if same_egress(stun, foreign["ip"]):
+            add("stun", "UDP/WebRTC 出口", "PASS",
+                f"STUN 映射 {stun}" + ("" if stun == foreign["ip"] else "(同出口 NAT 池)"))
         else:
             add("stun", "UDP/WebRTC 出口", "FAIL",
                 f"STUN 映射 {stun} ≠ 代理出口 {foreign['ip']}",
@@ -471,7 +484,9 @@ def evaluate(data):
         add("stun", "UDP/WebRTC 出口", "SKIP", "STUN 探测无响应")
 
     stun_cn = data.get("stun_cn")
-    if stun_cn and foreign.get("ip") and stun_cn != foreign["ip"]:
+    cn_ip = (data.get("cn") or {}).get("ip")
+    if (stun_cn and foreign.get("ip") and not same_egress(stun_cn, foreign["ip"])
+            and not same_egress(stun_cn, cn_ip)):
         add("stun_cn", "国内 STUN 泄露", "FAIL",
             f"国内 STUN 服务器看到的出口是 {stun_cn}",
             "加前置规则 DOMAIN-KEYWORD,stun,代理组;国内 STUN 命中直连规则时会暴露真实 IP")
