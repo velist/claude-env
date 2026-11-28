@@ -180,3 +180,17 @@ dns:
 `appleid.apple.com/sign-in` 是重型页面,TLS 0.4s 就握手成功、HTTP 200,但完整下载可能超过
 10s 探测上限。`curl` 因超时返回非 0,不能据此判 FAIL;只要状态码是 2xx/3xx 就算可达,
 慢只记 WARN。
+
+## Verge 运行中会覆盖手改的配置文件
+
+Clash Verge 应用活着时,`profiles.yaml` / `clash-verge.yaml` 由应用内存状态管理,
+直接改文件会在它下一次写盘时被覆盖回去。持久化切换订阅必须走应用本身:
+UI 点选订阅卡片(可用 computer-use),或先退出应用再改文件。
+运行时 API(`PUT /configs`、`PUT /proxies/<组>`)只改内核,不落 Verge 的持久化状态。
+
+## claude.ai 对 curl 永远 403
+
+`claude.ai` 首页有 Cloudflare 人机验证(`cf-mitigated: challenge`,标题 Just a moment...),
+任何节点上 curl 都是 403,这不代表节点被 Anthropic 封了。判断 Claude 可用性用
+`claude.com`(200)和 `api.anthropic.com`(404 也是通)做旁证;首页 403 + challenge 头
+应判「网络通,浏览器可过验证」。不要为这个 403 去轮询换节点。
