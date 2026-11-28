@@ -104,3 +104,35 @@ App Store 版 Clash for iOS 的扫码入口支持的不只是分享链接:
 
 - `curl --noproxy '*'`:走系统/TUN 路径,等同普通 App。
 - `curl -x http://127.0.0.1:7897`:仍然按规则分流,不能拿来"指定某个节点";要换节点只能改组选择。
+
+## 换订阅后策略为什么会全部失效
+
+Clash Verge 的增强文件(merge / script / rules / proxies / groups)是**按订阅绑定**的,写在
+`profiles.yaml` 里每个订阅的 `option` 下。换一套订阅会启用另一组增强文件,默认是空模板,
+于是老订阅上积累的 DNS、STUN、支付站、微信直连规则全部不生效。
+
+换订阅后的正确顺序:
+
+1. 从 `profiles.yaml` 找到新订阅的 `option.merge / rules / groups` 对应的 uid。
+2. 把老订阅增强文件里的策略搬过去,**同时替换分组名**(例如 `🔰国外流量` → `🛫 TAGSS`)。
+3. 新订阅没有 proxy-provider 时,自建组不能用 `use:`,要列 `proxies:`(可先放主组再放具体节点)。
+4. 离线合成一次(基础订阅 + merge 深合并 + prepend)校验分组/规则引用是否断链,再切过去。
+
+## fake-ip-filter 里的 stun 通配会造成泄露
+
+有些订阅在 `fake-ip-filter` 里写了 `stun.*.*` / `stun.*.*.*`。这会让 STUN 域名拿到真实解析结果,
+即使加了 `DOMAIN-KEYWORD,stun,<代理组>` 也可能把真实 IP 报出去。搬策略时要把这两条通配删掉,
+保留局域网、NTP、连通性探测和订阅自身的节点域名伪装项(如 `+.larkenterprise.net`)。
+
+## 看门狗被抖动骗过去
+
+旧逻辑要求"连续 3 轮全失败",而间歇性故障常常是 `all_failed → healthy → all_failed`,
+计数每轮被清零,永远攒不到 3;日志里还会看到 `skipped_direct_path_unavailable`,
+因为物理直连判据只认 `https://223.5.5.5/dns-query` 的裸 GET(返回 400,某些网络下直接超时)。
+
+现在的判据:
+
+- 15 分钟窗口内累计 3 次全失败,或状态翻转 6 次,即可触发,中间的好样本不再清零。
+- 单侧异常(只有境外不通)仍然只记录,不动 TUN。
+- 物理直连三级兜底:DoH 裸 GET → DoH JSON `/resolve` → ping 默认网关(排除 198.18.0.1)。
+- 触发动作后立即清零计数并进入 10 分钟冷却,不会连续拆隧道。

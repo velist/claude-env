@@ -44,6 +44,12 @@ python3 scripts/claude_env.py audit      # 只读,不动任何设置
 
 配置项:`controller`(unix 或 tcp+secret)、`runtime_config`、`group`、`services`(自定义站点字典)。
 
+## 换订阅时
+
+增强文件按订阅绑定,换订阅等于策略清零。从 `profiles.yaml` 取新订阅的
+`option.merge / rules / groups` uid,把老策略搬过去并替换分组名,离线合成校验引用后再切。
+细节见 casebook 的「换订阅后策略为什么会全部失效」。
+
 ## 判定口径(最容易搞错的地方)
 
 - **国内站点看到真实 IP 不是泄露。** CN 域名/GeoIP 直连是刻意设计;泄露只看境外回显、STUN 映射、IPv6 这三处是否等于代理出口。
@@ -63,6 +69,6 @@ python3 scripts/claude_env.py audit      # 只读,不动任何设置
 
 ## 看门狗行为
 
-每 60s 探测 4 个站点;单侧异常只记录;连续 3 轮全失败 + 距上次修复 ≥10 分钟 + 网络与配置指纹未变 + 物理直连可用,才动 TUN/DNS。修复前落快照到 `~/Library/Application Support/ClaudeEnv/last-repair.json`。
+每 60s 探测 4 个站点;单侧异常只记录;15 分钟窗口内累计 3 次全失败或状态翻转 6 次 + 距上次修复 ≥10 分钟 + 网络与配置指纹未变 + 物理直连可用,才动 TUN/DNS。间歇抖动不再被一次好样本清零。修复前落快照到 `~/Library/Application Support/ClaudeEnv/last-repair.json`。
 
 它恢复的是**本地上网**,可能暂时失去代理;不会自动换国家、不会切全局、不会杀进程。

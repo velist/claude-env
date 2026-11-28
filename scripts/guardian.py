@@ -37,6 +37,8 @@ TARGETS = {
 
 CONFIRM_ROUNDS = 3
 COOLDOWN = 600
+FLAP_WINDOW = 900
+FLAP_ROUNDS = 6
 
 
 def run(args, timeout=7):
@@ -139,11 +141,22 @@ def decision(snapshot, previous):
     fingerprint = [snapshot["network"], config.get("mode"), (config.get("tun") or {}).get("enable")]
     consecutive = (previous.get("fingerprint") == fingerprint and
                    0 <= snapshot["time"] - previous.get("time", 0) <= 150)
-    failures = previous.get("failures", 0) + 1 if consecutive else 1
-    if status != "all_failed":
+    if not consecutive or snapshot["time"] - previous.get("bad_at", 0) > FLAP_WINDOW:
         failures = 0
+        flap = 0
+        window_start = snapshot["time"]
+    else:
+        failures = previous.get("failures", 0)
+        flap = previous.get("flap", 0)
+        window_start = previous.get("window_start", snapshot["time"])
+    if status == "all_failed":
+        failures += 1
+    if status != previous.get("status"):
+        flap += 1
+    bad_at = snapshot["time"] if status != "healthy" else previous.get("bad_at", 0)
     action = "none"
-    if failures >= CONFIRM_ROUNDS and snapshot["time"] - previous.get("last_repair", 0) >= COOLDOWN:
+    triggered = failures >= CONFIRM_ROUNDS or flap >= FLAP_ROUNDS
+    if triggered and snapshot["time"] - previous.get("last_repair", 0) >= COOLDOWN:
         if not snapshot["system_proxy"]:
             if (config.get("tun") or {}).get("enable"):
                 action = "release_tun_and_reset_dns"
@@ -151,6 +164,8 @@ def decision(snapshot, previous):
                 action = "reset_dns"
     return {"time": snapshot["time"], "status": status, "fingerprint": fingerprint,
             "failures": failures, "action": action,
+            "flap": flap,
+            "bad_at": bad_at, "window_start": window_start,
             "last_repair": previous.get("last_repair", 0)}
 
 
@@ -179,7 +194,16 @@ def repair(snapshot, action):
         direct = list(pool.map(
             lambda address: probe(f"https://{address}/dns-query", interface),
             ("223.5.5.5", "223.6.6.6")))
-    if not any(item["reachable"] for item in direct):
+    doh_ok = any(item["reachable"] for item in direct)
+    if not doh_ok:
+        doh_ok = probe("https://223.5.5.5/resolve?name=www.baidu.com&type=A",
+                       interface)["reachable"]
+    if not doh_ok:
+        gateway = run(["/usr/sbin/route", "-n", "get", "default"]).stdout
+        match = re.search(r"gateway:\s*(\d+\.\d+\.\d+\.\d+)", gateway)
+        if match and match.group(1) != "198.18.0.1":
+            doh_ok = run(["/sbin/ping", "-c", "2", "-t", "3", match.group(1)]).returncode == 0
+    if not doh_ok:
         return "skipped_direct_path_unavailable"
     if active_network() != snapshot["network"]:
         return "skipped_network_changed"
@@ -226,6 +250,8 @@ def execute(check_only=False):
     if state["status"] != previous.get("status"):
         log("STATUS " + state["status"])
     if state["action"] != "none":
+        state["failures"] = 0
+        state["flap"] = 0
         state["last_repair"] = snapshot["time"]
         atomic_json(STATUS, state)
         state["repair_result"] = repair(snapshot, state["action"])
