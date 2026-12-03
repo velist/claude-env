@@ -194,3 +194,16 @@ UI 点选订阅卡片(可用 computer-use),或先退出应用再改文件。
 任何节点上 curl 都是 403,这不代表节点被 Anthropic 封了。判断 Claude 可用性用
 `claude.com`(200)和 `api.anthropic.com`(404 也是通)做旁证;首页 403 + challenge 头
 应判「网络通,浏览器可过验证」。不要为这个 403 去轮询换节点。
+
+## 个别节点 UDP 转发坏了,不是本机泄露
+
+症状:STUN 全部超时(体检记 SKIP),但 TCP/HTTP 出口正常。定位方法:
+
+1. 看内核 debug 日志(`GET /logs?level=debug`):若有
+   `[UDP] ... match DomainKeyword(stun) using <组>[<节点>]`,说明 UDP 已进隧道,本机没漏。
+2. 换 2-3 个其他国家节点复测 STUN:别的节点能返回映射、只有某国节点超时,
+   就是该节点/落地不转发 UDP(例如某些 Cloudflare WARP 落地只收 TCP)。
+3. 处置:换同国其他节点;都不行就换国家,或接受"该节点下浏览器关掉 WebRTC"。
+
+不要在这种情况下动 TUN/DNS——本机分流是对的,改了反而引入真泄露。
+另注意:STUN 超时是"探测不到",不等于"泄露";真正的泄露是 STUN 返回了你的真实 IP。
