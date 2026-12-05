@@ -300,13 +300,17 @@ def foreign_egress():
 
 
 def cn_egress():
-    result = curl(["https://myip.ipip.net"], timeout=8)
-    text = result.stdout.strip()
-    match = re.search(r"IP：([0-9.]+)\s+来自于：(.+)", text)
-    if match:
-        return {"ip": match.group(1), "where": match.group(2).strip()}
-    return {"ip": re.search(r"([0-9]{1,3}(?:\.[0-9]{1,3}){3})", text).group(1) if re.search(r"([0-9]{1,3}(?:\.[0-9]{1,3}){3})", text) else None,
-            "where": None}
+    for url in ("https://myip.ipip.net", "http://members.3322.org/dyndns/getip",
+                "https://ddns.oray.com/checkip"):
+        result = curl([url], timeout=6)
+        text = result.stdout.strip()
+        match = re.search(r"IP：([0-9.]+)\s+来自于：(.+)", text)
+        if match:
+            return {"ip": match.group(1), "where": match.group(2).strip()}
+        found = re.search(r"([0-9]{1,3}(?:\.[0-9]{1,3}){3})", text)
+        if found:
+            return {"ip": found.group(1), "where": None}
+    return {"ip": None, "where": None}
 
 
 def ip_profile(ip):
