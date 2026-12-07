@@ -207,3 +207,18 @@ UI 点选订阅卡片(可用 computer-use),或先退出应用再改文件。
 
 不要在这种情况下动 TUN/DNS——本机分流是对的,改了反而引入真泄露。
 另注意:STUN 超时是"探测不到",不等于"泄露";真正的泄露是 STUN 返回了你的真实 IP。
+
+## 微信图片卡顿:订阅广告规则 REJECT 了微信 CDN
+
+症状:微信主通道直连正常,但图片/视频/朋友圈缩略图加载慢或失败。
+原因:机场订阅自带的广告过滤规则把微信的功能域名当广告 REJECT 了,典型的有
+`apd-pcdnwx*.teg.tencent-cloud.net`(PCDN 加速)、`wxsnsdy*.wxs.qq.com`(朋友圈视频)、
+`gvideo.qpic.cn`、`wximg.wxs.qq.com`。这些命中在 `DOMAIN-SUFFIX,qpic.cn,DIRECT` 之前。
+
+处置:在增强 rules 的 prepend 里补 `DOMAIN-SUFFIX` 直连:
+`wxs.qq.com`、`wxqcloud.qq.com.cn`、`teg.tencent-cloud.net`、`weixinbridge.com`、
+`wxamedia.com`、`snwx.com`。不要用 `DOMAIN-SUFFIX,qq.com,DIRECT` 一刀切(会误伤邮箱等)。
+
+验证:看 `/connections` 里微信域名的 chains 是否 DIRECT;curl 这些域名,
+REJECT 表现为 SSL_ERROR_SYSCALL,修好后应返回 403/404(服务器可达)。
+改完增强文件要在 Verge 里「重新激活订阅」,并注意重新激活可能重置代理组选择,需复核主组。
