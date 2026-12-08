@@ -222,3 +222,29 @@ UI 点选订阅卡片(可用 computer-use),或先退出应用再改文件。
 验证:看 `/connections` 里微信域名的 chains 是否 DIRECT;curl 这些域名,
 REJECT 表现为 SSL_ERROR_SYSCALL,修好后应返回 403/404(服务器可达)。
 改完增强文件要在 Verge 里「重新激活订阅」,并注意重新激活可能重置代理组选择,需复核主组。
+
+## 微信图片时好时坏:直连域名被境外 DNS 解析到海外 CDN
+
+症状:直连规则都在、chains 也是 DIRECT,但图片 CDN(qlogo/qpic)时通时断,
+curl 十次约两次 SSL 超时;换出口国家或过一段时间就"复发"。
+
+根因:`nameserver` 全部走 `#代理组` 的境外 DoH 时,**直连域名也被境外解析**。
+腾讯 CDN 按 DNS 来源调度,境外解析拿到的是海外节点(如 43.156.x / 101.32.x),
+从国内直连这些海外 IP 又慢又丢包。国内 DoH 解析同一域名拿到的是省内节点(如 219.153.x),
+毫秒级可达。内核 debug 日志里 `[DNS] cache hit ... A` 的 IP 段是判据。
+
+处置:merge 里加 `nameserver-policy`,把微信/腾讯系和国内大站指回国内 DoH:
+
+```yaml
+dns:
+  nameserver-policy:
+    '+.qpic.cn,+.qlogo.cn,+.weixin.qq.com,+.wxs.qq.com,+.teg.tencent-cloud.net,...':
+      - https://223.5.5.5/dns-query
+      - https://doh.pub/dns-query
+    'geosite:cn':
+      - https://223.5.5.5/dns-query
+      - https://doh.pub/dns-query
+```
+
+这不改变"境外域名经代理出口解析"的防泄露设计——只有本来就直连的域名用国内 DNS。
+验证:连续 8-10 次 curl 图片 CDN,应全部 <0.2s;再看日志确认解析 IP 是国内段。
